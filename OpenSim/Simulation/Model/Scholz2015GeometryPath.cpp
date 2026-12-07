@@ -29,6 +29,8 @@
 #include <OpenSim/Simulation/Model/Model.h>
 #include <OpenSim/Simulation/SimulationUtilities.h>
 
+#include <algorithm>
+
 using namespace OpenSim;
 
 //=============================================================================
@@ -214,12 +216,42 @@ double Scholz2015GeometryPath::getLengtheningSpeed(
 double Scholz2015GeometryPath::computeMomentArm(const SimTK::State& s,
         const Coordinate& coord) const {
 
-    if (!_maSolver) {
-        const_cast<Self*>(this)->_maSolver.reset(
-            new MomentArmSolver(getModel()));
+    // The moment arm includes the coupling of other coordinates via the
+    // constraints enabled in the state, which requires the state to be
+    // realized to the velocity stage (see SimTK::CableSpan::calcMomentArm()).
+    // If the state is realized to the velocity stage and none of the
+    // constraints that lock or prescribe the coordinate are enabled, compute
+    // the moment arm from the state directly.
+    const SimTK::SimbodyMatterSubsystem& matter =
+            getModel().getMatterSubsystem();
+    const auto constraintIndices = coord.getLockAndPrescribeConstraintIndices();
+    const bool isFree = std::all_of(constraintIndices.begin(),
+            constraintIndices.end(), [&](const SimTK::ConstraintIndex& index) {
+                return matter.getConstraint(index).isDisabled(s);
+            });
+    if (isFree && s.getSystemStage() >= SimTK::Stage::Velocity) {
+        return getCableSpan().calcMomentArm(s, coord.getQIndex(s));
     }
 
-    return _maSolver->solve(s, coord,  *this);
+    // Otherwise, compute it on a copy of the state with the constraints that
+    // lock or prescribe the coordinate disabled, realized to the velocity
+    // stage.
+    SimTK::State workingState = s;
+
+    // Realizing the copy re-solves the path. With warm starts enabled, the
+    // path solver starts from the auto-update discrete variables, which hold
+    // the previous path solution, not the current one. Update them with the
+    // current path solution of the original state, so that the copy has the
+    // same path (and moment arms) as the original state.
+    workingState.autoUpdateDiscreteVariables();
+
+    for (const auto& index : constraintIndices) {
+        matter.getConstraint(index).disable(workingState);
+    }
+    getModel().getMultibodySystem().realize(workingState,
+            SimTK::Stage::Velocity);
+    return getCableSpan().calcMomentArm(workingState,
+            coord.getQIndex(workingState));
 }
 
 bool Scholz2015GeometryPath::isVisualPath() const {
