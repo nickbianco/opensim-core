@@ -575,7 +575,6 @@ private:
             SimTK::CableSpanViaPointIndex, int>>;
     mutable SimTK::ResetOnCopy<ViaPointIndexes> _viaPointIndexes;
 
-    SimTK::ResetOnCopy<std::unique_ptr<MomentArmSolver> > _maSolver;
 };
 
 

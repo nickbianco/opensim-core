@@ -386,7 +386,10 @@ void computePathLengthsAndMomentArms(
                 // This sample will be filtered out later on before fitting
                 // the polynomial coefficients.
                 try {
-                    model.realizePosition(state);
+                    // Realize to the velocity stage, which allows paths to
+                    // compute moment arms without copying the state (see
+                    // Scholz2015GeometryPath::computeMomentArm()).
+                    model.realizeVelocity(state);
 
                     // Compute path length.
                     results(irow, 0) = path.getLength(state);

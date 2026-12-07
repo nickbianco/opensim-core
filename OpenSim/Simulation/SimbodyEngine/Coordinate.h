@@ -226,6 +226,13 @@ public:
         return _mobilizerQIndex;
     };
     SimTK::MobilizedBodyIndex getBodyIndex() const { return _bodyIndex; };
+    /** The index of this coordinate's generalized coordinate in the system's
+    q vector (e.g., `state.getQ()`). */
+    SimTK::QIndex getQIndex(const SimTK::State& s) const;
+    /** The index of this coordinate's generalized speed in the system's u
+    vector (e.g., `state.getU()`). The generalized speed has the same mobilizer
+    index as the generalized coordinate (see getSpeedValue()). */
+    SimTK::UIndex getUIndex(const SimTK::State& s) const;
     /**@}**/
 
     /* For internal consistency checking. Returns the user-specified MotionType

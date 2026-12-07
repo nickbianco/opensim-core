@@ -214,12 +214,34 @@ double Scholz2015GeometryPath::getLengtheningSpeed(
 double Scholz2015GeometryPath::computeMomentArm(const SimTK::State& s,
         const Coordinate& coord) const {
 
-    if (!_maSolver) {
-        const_cast<Self*>(this)->_maSolver.reset(
-            new MomentArmSolver(getModel()));
+    // The moment arm includes the coupling of other coordinates via the
+    // constraints enabled in the state, which requires the state to be
+    // realized to the velocity stage (see SimTK::CableSpan::calcMomentArm()).
+    // If the state is realized to the velocity stage and the coordinate is
+    // not locked or prescribed, compute the moment arm from the state
+    // directly.
+    if (!coord.getLocked(s) && !coord.isPrescribed(s) &&
+            s.getSystemStage() >= SimTK::Stage::Velocity) {
+        return getCableSpan().calcMomentArm(s, coord.getQIndex(s));
     }
 
-    return _maSolver->solve(s, coord,  *this);
+    // Otherwise, compute it on a copy of the state with the coordinate
+    // unlocked and not prescribed, realized to the velocity stage.
+    SimTK::State workingState = s;
+
+    // Realizing the copy re-solves the path. With warm starts enabled, the
+    // path solver starts from the auto-update discrete variables, which hold
+    // the previous path solution, not the current one. Update them with the
+    // current path solution of the original state, so that the copy has the
+    // same path (and moment arms) as the original state.
+    workingState.autoUpdateDiscreteVariables();
+
+    coord.setLocked(workingState, false);
+    coord.setIsPrescribed(workingState, false);
+    getModel().getMultibodySystem().realize(workingState,
+            SimTK::Stage::Velocity);
+    return getCableSpan().calcMomentArm(workingState,
+            coord.getQIndex(workingState));
 }
 
 bool Scholz2015GeometryPath::isVisualPath() const {
