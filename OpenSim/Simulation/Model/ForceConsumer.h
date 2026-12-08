@@ -27,6 +27,14 @@
 #include <SimTKcommon/SmallMatrix.h>              // for `SimTK::Vec3`
 #include <SimTKcommon/internal/MassProperties.h>  // for `SimTK::SpatialVec`
 
+// For the templates for other scalar types.
+#include <OpenSim/Common/Exception.h>
+#include <OpenSim/Simulation/Model/PhysicalFrame.h>
+#include <OpenSim/Simulation/SimbodyEngine/Coordinate.h>
+
+#include <typeinfo>
+#include <vector>
+
 namespace OpenSim { class Coordinate; }
 namespace OpenSim { class PhysicalFrame; }
 namespace SimTK { class State; }
@@ -135,7 +143,86 @@ public:
         implConsumePointForce(state, frame, point, force);
     }
 
+#ifndef SWIG
+    /** @name Other scalar types
+     * For a `SimTK::State_<T>` (the State's time and continuous
+     * variables with another scalar type, e.g., `casadi::SX`; see
+     * OpenSim/CasADi/CasADiModel.h), as a `ForceProducer`'s
+     * `produceForces(const SimTK::State_<T>&, ForceConsumer&)` produces
+     * them. These mirror the methods above but, as templates, they can't be
+     * virtual: they add the forces to the arrays of a `ForceApplier`
+     * constructed for `T`, and other `ForceConsumer`s don't accept them.
+     */
+    /// @{
+    template <class T>
+    void consumeGeneralizedForce(const SimTK::State_<T>& state,
+            const Coordinate& coord, const T& force) {
+        getScalarMatter<T>().getMobilizedBody(coord.getBodyIndex())
+                .applyOneMobilityForce(state, coord.getMobilizerQIndex(), force,
+                        *static_cast<std::vector<T>*>(_scalarGeneralizedForces));
+    }
+    template <class T>
+    void consumeBodySpatialVec(const SimTK::State_<T>& state,
+            const PhysicalFrame& body, const SimTK::SpatialVec_<T>& spatialVec) {
+        getScalarMatter<T>().getMobilizedBody(body.getMobilizedBodyIndex())
+                .applyBodyForce(state, spatialVec,
+                        *static_cast<std::vector<SimTK::SpatialVec_<T>>*>(
+                                _scalarBodyForces));
+    }
+    template <class T>
+    void consumeTorque(const SimTK::State_<T>& state,
+            const PhysicalFrame& body, const SimTK::Vec<3, T>& torque) {
+        consumeBodySpatialVec(state, body,
+                SimTK::SpatialVec_<T>(torque, SimTK::Vec<3, T>(T(0))));
+    }
+    template <class T>
+    void consumePointForce(const SimTK::State_<T>& state,
+            const PhysicalFrame& frame, const SimTK::Vec<3, T>& point,
+            const SimTK::Vec<3, T>& force) {
+        // The point in the frame's base frame (as ForceApplier converts it).
+        const SimTK::Transform X_BF = frame.findTransformInBaseFrame();
+        SimTK::Vec<3, T> pointInBase;
+        for (int i = 0; i < 3; ++i) {
+            pointInBase[i] = T(X_BF.p()[i]);
+            for (int j = 0; j < 3; ++j)
+                pointInBase[i] += X_BF.R()[i][j] * point[j];
+        }
+        getScalarMatter<T>().getMobilizedBody(frame.getMobilizedBodyIndex())
+                .applyForceToBodyPoint(state, pointInBase, force,
+                        *static_cast<std::vector<SimTK::SpatialVec_<T>>*>(
+                                _scalarBodyForces));
+    }
+    /// @}
+
+protected:
+    /** For a ForceApplier constructed for T: where the methods above add the
+     * forces. */
+    template <class T>
+    void setScalarForces(const SimTK::SimbodyMatterSubsystem& matter,
+            std::vector<SimTK::SpatialVec_<T>>& bodyForces,
+            std::vector<T>& generalizedForces) {
+        _scalarMatter = &matter;
+        _scalarBodyForces = &bodyForces;
+        _scalarGeneralizedForces = &generalizedForces;
+        _scalarType = &typeid(T);
+    }
+#endif
+
 private:
+#ifndef SWIG
+    template <class T>
+    const SimTK::SimbodyMatterSubsystem& getScalarMatter() const {
+        OPENSIM_THROW_IF(!_scalarType || *_scalarType != typeid(T), Exception,
+                "This ForceConsumer doesn't accept forces of this scalar "
+                "type (see ForceApplier).");
+        return *_scalarMatter;
+    }
+    const SimTK::SimbodyMatterSubsystem* _scalarMatter = nullptr;
+    void* _scalarBodyForces = nullptr;
+    void* _scalarGeneralizedForces = nullptr;
+    const std::type_info* _scalarType = nullptr;
+#endif
+
     /**
      * Subclasses of `ForceConsumer` may implement this method. There are no expectations
      * on how an implementation should handle a call to this function.

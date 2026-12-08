@@ -30,6 +30,9 @@
 #include <OpenSim/Common/Function.h>
 #include <OpenSim/Simulation/Model/ModelComponent.h>
 
+#include <simbody/internal/MobilizedBody.h>
+#include <simbody/internal/SimbodyMatterSubsystem.h>
+
 class ModifiableConstant;
 
 namespace OpenSim {
@@ -158,6 +161,28 @@ public:
         *not* necessarily equal to the value returned by getSpeedValue(). */
     double getQDotValue(const SimTK::State& s) const;
 
+#ifndef SWIG
+    /** The value (q), speed (u), and qdot of this Coordinate for a
+    SimTK::State_<T> (see Component::getStateVariableValue()); qdot is
+    available at Stage::Velocity. **/
+    /// @{
+    template <class T>
+    T getValue(const SimTK::State_<T>& s) const {
+        return getMyMobilizedBody().getOneQ(s, _mobilizerQIndex);
+    }
+    template <class T>
+    T getSpeedValue(const SimTK::State_<T>& s) const {
+        return getMyMobilizedBody().getOneU(s, _mobilizerQIndex);
+    }
+    template <class T>
+    T getQDotValue(const SimTK::State_<T>& s) const {
+        const SimTK::MobilizedBody& mobod = getMyMobilizedBody();
+        return getSystem().getMatterSubsystem().getQDot(s)[
+                mobod.getFirstQIndex(s.getRealState()) + _mobilizerQIndex];
+    }
+    /// @}
+#endif
+
     /** get the default value for this coordinate. This is the value 
         used if no value has been set prior to a simulation. */
     double getDefaultValue() const { return get_default_value(); }
@@ -226,6 +251,12 @@ public:
         return _mobilizerQIndex;
     };
     SimTK::MobilizedBodyIndex getBodyIndex() const { return _bodyIndex; };
+
+private:
+    const SimTK::MobilizedBody& getMyMobilizedBody() const {
+        return getSystem().getMatterSubsystem().getMobilizedBody(_bodyIndex);
+    }
+public:
     /**@}**/
 
     /* For internal consistency checking. Returns the user-specified MotionType

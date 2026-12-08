@@ -660,7 +660,9 @@ include_directories("${Simbody_INCLUDE_DIR}")
 # CasADi
 # ------
 if(OPENSIM_WITH_CASADI)
-    find_package(casadi 3.6.5 REQUIRED)
+    # 3.7 or later: CasADiModel evaluates SimTK::Functions (e.g., for
+    # CoordinateCouplers) in casadi::SX expressions with callbacks.
+    find_package(casadi 3.7 REQUIRED)
     set_package_properties(casadi PROPERTIES
             URL https://web.casadi.org
             TYPE REQUIRED

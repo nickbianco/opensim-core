@@ -220,20 +220,10 @@ void DeGrooteFregly2016Muscle::computeStateVariableDerivatives(
     if (!get_ignore_activation_dynamics()) {
         const auto& activation = getActivation(s);
         const auto& excitation = getControl(s);
-        const double actTimeConst = get_activation_time_constant();
-        const double deactTimeConst = get_deactivation_time_constant();
-        const double tanhSteepness = get_activation_dynamics_smoothing();
-        //     f = 0.5 tanh(b(e - a))
-        //     z = 0.5 + 1.5a
-        // da/dt = [(f + 0.5)/(tau_a * z) + (-f + 0.5)*z/tau_d] * (e - a)
-        const SimTK::Real timeConstFactor = 0.5 + 1.5 * activation;
-        const SimTK::Real tempAct = 1.0 / (actTimeConst * timeConstFactor);
-        const SimTK::Real tempDeact = timeConstFactor / deactTimeConst;
-        const SimTK::Real f =
-                0.5 * tanh(tanhSteepness * (excitation - activation));
-        const SimTK::Real timeConst =
-                tempAct * (f + 0.5) + tempDeact * (-f + 0.5);
-        const SimTK::Real derivative = timeConst * (excitation - activation);
+        const SimTK::Real derivative = calcActivationDerivative(
+                activation, excitation, get_activation_time_constant(),
+                get_deactivation_time_constant(),
+                get_activation_dynamics_smoothing());
         setStateVariableDerivativeValue(s, STATE_ACTIVATION_NAME, derivative);
     }
 

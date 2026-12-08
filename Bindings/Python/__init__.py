@@ -55,6 +55,10 @@ from .analyses import *
 from .tools import *
 from .examplecomponents import *
 from .moco import *
+# CasADiModel, if OpenSim was built with CasADi (OPENSIM_WITH_CASADI).
+import importlib.util as _importlib_util
+if _importlib_util.find_spec('.casadimodel', __name__) is not None:
+    from .casadimodel import *
 from . import report
 
 from .version import __version__

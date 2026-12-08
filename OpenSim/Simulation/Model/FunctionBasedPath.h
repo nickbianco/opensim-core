@@ -25,6 +25,8 @@
 
 #include "OpenSim/Simulation/Model/AbstractGeometryPath.h"
 #include "OpenSim/Common/Function.h"
+#include "OpenSim/Common/MultivariatePolynomialFunction.h"
+#include "OpenSim/Simulation/Model/ForceConsumer.h"
 
 namespace OpenSim {
 
@@ -205,7 +207,52 @@ public:
     std::vector<ComponentPath>
     findIndependentCoordinates(const SimTK::State&) const override;
 
+#ifndef SWIG
+    /// @name Other scalar types
+    /// For a SimTK::State_<T> (see Component::getStateVariableValue()),
+    /// as for a State, with the moment arms in the order of the coordinates.
+    /// The functions must be MultivariatePolynomialFunctions. The lengthening
+    /// speed is available at Stage::Velocity.
+    /// @{
+    template <class T>
+    T getLength(const SimTK::State_<T>& s) const {
+        return getPolynomial(getLengthFunction())
+                .calcValue(getCoordinateValues(s));
+    }
+    template <class T>
+    std::vector<T> getMomentArms(const SimTK::State_<T>& s) const;
+    template <class T>
+    T getLengtheningSpeed(const SimTK::State_<T>& s) const;
+    template <class T>
+    void produceForces(const SimTK::State_<T>& s, const T& tension,
+            ForceConsumer& forceConsumer) const {
+        const std::vector<T> momentArms = getMomentArms(s);
+        for (int i = 0; i < (int)_coordinates.size(); ++i) {
+            forceConsumer.consumeGeneralizedForce(
+                    s, *_coordinates[i], momentArms[i] * tension);
+        }
+    }
+    /// @}
+#endif
+
 private:
+#ifndef SWIG
+    template <class T>
+    std::vector<T> getCoordinateValues(const SimTK::State_<T>& s) const {
+        std::vector<T> values;
+        for (const auto& coord : _coordinates) values.push_back(coord->getValue(s));
+        return values;
+    }
+    const MultivariatePolynomialFunction& getPolynomial(
+            const Function& f) const {
+        const auto* p = dynamic_cast<const MultivariatePolynomialFunction*>(&f);
+        OPENSIM_THROW_IF_FRMOBJ(!p, Exception, "For scalar types other than "
+                "double, only MultivariatePolynomialFunctions are supported, "
+                "but a function is a {}.", f.getConcreteClassName());
+        return *p;
+    }
+#endif
+
     // MODEL COMPONENT INTERFACE
     void extendFinalizeFromProperties() override;
     void extendConnectToModel(Model& model) override;
@@ -230,6 +277,42 @@ private:
     mutable CacheVariable<SimTK::Vector> _momentArmsCV;
     mutable CacheVariable<double> _lengtheningSpeedCV;
 };
+
+#ifndef SWIG
+// As computeMomentArms() and computeLengtheningSpeed() compute them.
+template <class T>
+std::vector<T> FunctionBasedPath::getMomentArms(
+        const SimTK::State_<T>& s) const {
+    const std::vector<T> values = getCoordinateValues(s);
+    std::vector<T> momentArms(_coordinates.size());
+    for (int i = 0; i < (int)_coordinates.size(); ++i) {
+        // Negative sign to obey the OpenSim convention.
+        momentArms[i] = _computeMomentArms
+                ? T(-getPolynomial(getLengthFunction())
+                            .calcDerivative({i}, values))
+                : getPolynomial(get_moment_arm_functions(i)).calcValue(values);
+    }
+    return momentArms;
+}
+
+template <class T>
+T FunctionBasedPath::getLengtheningSpeed(const SimTK::State_<T>& s) const {
+    if (_computeLengtheningSpeed) {
+        const std::vector<T> momentArms = getMomentArms(s);
+        T lengtheningSpeed(0);
+        for (int i = 0; i < (int)_coordinates.size(); ++i) {
+            lengtheningSpeed +=
+                    _coordinates[i]->getQDotValue(s) * T(-momentArms[i]);
+        }
+        return lengtheningSpeed;
+    }
+    std::vector<T> coordinatesState = getCoordinateValues(s);
+    for (const auto& coord : _coordinates)
+        coordinatesState.push_back(coord->getSpeedValue(s));
+    return getPolynomial(getLengtheningSpeedFunction())
+            .calcValue(coordinatesState);
+}
+#endif
 
 } // namespace OpenSim
 

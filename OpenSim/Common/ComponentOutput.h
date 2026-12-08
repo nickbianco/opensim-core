@@ -428,8 +428,10 @@ private:
     OpenSim_DOXYGEN_Q_PROPERTY(T, oname)                                    \
     /** @}                                                               */ \
     /** @cond                                                            */ \
+    /* Self is explicit so that func can be overloaded (e.g., for a      */ \
+    /* SimTK::State_<T>); the State overload is the one taken.      */ \
     bool _has_output_##oname {                                              \
-        this->template constructOutput<T>(#oname, &Self::func, ostage)      \
+        this->template constructOutput<T, Self>(#oname, &Self::func, ostage)\
     };                                                                      \
     /** @endcond                                                         */
     

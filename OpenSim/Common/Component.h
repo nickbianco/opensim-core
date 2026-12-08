@@ -1660,6 +1660,27 @@ public:
     double getStateVariableDerivativeValue(const SimTK::State& state,
         const ComponentPath& path) const;
 
+#ifndef SWIG
+    /** @name Other scalar types
+    For a SimTK::State_<T> (the State's time and continuous variables with
+    another scalar type, e.g., casadi::SX; see OpenSim/CasADi/CasADiModel.h):
+    the value of one of this Component's state variables, and its derivative
+    as computeStateVariableDerivatives() sets it (NaN until it's set). **/
+    /// @{
+    template <class T>
+    const T& getStateVariableValue(const SimTK::State_<T>& state,
+            const std::string& name) const {
+        return state.getZ()[getStateVariableZIndex(state.getRealState(), name)];
+    }
+    template <class T>
+    const T& getStateVariableDerivativeValue(
+            const SimTK::State_<T>& state, const std::string& name) const {
+        return updStateValues(state, StateValues::Derivatives)
+                [getStateVariableZIndex(state.getRealState(), name)];
+    }
+    /// @}
+#endif
+
     /**
     * Based on a specified path, resolve the name of a state variable,
     * discrete variable, or modeling option and resolve the component that
@@ -3176,6 +3197,44 @@ protected:
      */
     void setStateVariableDerivativeValue(const SimTK::State& state,
                             const std::string& name, double deriv) const;
+
+#ifndef SWIG
+    /** For a SimTK::State_<T> (see getStateVariableValue()), inside a
+    `computeStateVariableDerivatives(const SimTK::State_<T>&)`. **/
+    template <class T>
+    void setStateVariableDerivativeValue(const SimTK::State_<T>& state,
+            const std::string& name, const T& deriv) const {
+        updStateValues(state, StateValues::Derivatives)
+                [getStateVariableZIndex(state.getRealState(), name)] = deriv;
+    }
+
+    /** The index in the system's z's of one of this Component's state
+    variables (an added one, not a coordinate's), from a State of the
+    System. **/
+    int getStateVariableZIndex(
+            const SimTK::State& state, const std::string& name) const;
+    /** The values of a model for a SimTK::State_<T> that Simbody's
+    State_ doesn't have: the model's controls (see
+    Model::setControls()) and the state variables' derivatives (one per z,
+    initially NaN). They are cache entries of the System's default
+    subsystem. **/
+    enum class StateValues { Controls, Derivatives };
+    template <class T>
+    std::vector<T>& updStateValues(const SimTK::State_<T>& state,
+            StateValues which) const {
+        const SimTK::SubsystemIndex dx =
+                getSystem().getDefaultSubsystem().getMySubsystemIndex();
+        if (state.getNumCacheEntries(dx) == 0) {
+            state.allocateCacheEntry(dx, SimTK::Stage::Topology,
+                    new SimTK::Value<std::vector<T>>());
+            state.allocateCacheEntry(dx, SimTK::Stage::Topology,
+                    new SimTK::Value<std::vector<T>>(
+                            std::vector<T>(state.getNZ(), T(SimTK::NaN))));
+        }
+        return SimTK::Value<std::vector<T>>::updDowncast(state.updCacheEntry(
+                dx, SimTK::CacheEntryIndex((int)which))).upd();
+    }
+#endif
 
 
     // End of Component Extension Interface (protected virtuals).

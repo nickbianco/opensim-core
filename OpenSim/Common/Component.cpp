@@ -898,6 +898,20 @@ Array<std::string> Component::getStateVariableNames() const
     return stateNames;
 }
 
+int Component::getStateVariableZIndex(
+        const SimTK::State& s, const std::string& name) const
+{
+    OPENSIM_THROW_IF_FRMOBJ(!hasSystem(), ComponentHasNoSystem);
+    const auto it = _namedStateVariableInfo.find(name);
+    OPENSIM_THROW_IF_FRMOBJ(it == _namedStateVariableInfo.end(), Exception,
+            "State variable '{}' not found.", name);
+    const auto* sv = dynamic_cast<const AddedStateVariable*>(
+            it->second.stateVariable.get());
+    OPENSIM_THROW_IF_FRMOBJ(!sv, Exception,
+            "State variable '{}' is not a z.", name);
+    return s.getZStart(sv->getSubsysIndex()) + sv->getVarIndex();
+}
+
 // Get the value of a state variable allocated by this Component.
 double Component::
     getStateVariableValue(const SimTK::State& s, const std::string& name) const

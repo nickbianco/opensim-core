@@ -160,6 +160,20 @@ public:
      */
     virtual double getControl(const SimTK::State& s ) const;
 
+#ifndef SWIG
+    /** The control for a SimTK::State_<T> (see
+    Model::setControls(const SimTK::State_<T>&, const std::vector<T>&)).
+    **/
+    template <class T>
+    const T& getControl(const SimTK::State_<T>& s) const {
+        const std::vector<T>& controls =
+                updStateValues(s, StateValues::Controls);
+        OPENSIM_THROW_IF_FRMOBJ(_controlIndex >= (int)controls.size(),
+                Exception, "The model's controls haven't been set.");
+        return controls[_controlIndex];
+    }
+#endif
+
     //Model building
     int numControls() const override {return 1;};
 

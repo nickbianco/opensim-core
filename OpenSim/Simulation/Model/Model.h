@@ -830,6 +830,26 @@ public:
     /** Const access to controls does not invalidate dynamics */
     const SimTK::Vector& getControls(const SimTK::State &s) const;
 
+#ifndef SWIG
+    /** The controls for a SimTK::State_<T> (the State's time and
+    continuous variables with another scalar type, e.g., casadi::SX; see
+    OpenSim/CasADi/CasADiModel.h), in the order of getControls(). This
+    invalidates the State_'s Stage::Dynamics. **/
+    template <class T>
+    void setControls(const SimTK::State_<T>& s,
+            const std::vector<T>& controls) const {
+        OPENSIM_THROW_IF_FRMOBJ((int)controls.size() != getNumControls(),
+                Exception, "Expected {} controls, but got {}.",
+                getNumControls(), controls.size());
+        updStateValues(s, StateValues::Controls) = controls;
+        s.invalidateAllCacheAtOrAbove(SimTK::Stage::Dynamics);
+    }
+    template <class T>
+    const std::vector<T>& getControls(const SimTK::State_<T>& s) const {
+        return updStateValues(s, StateValues::Controls);
+    }
+#endif
+
     /** Compute the controls for the model.
     Calls down to the Controllers to make their contributions to the controls.
 

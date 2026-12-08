@@ -25,8 +25,11 @@
 
 #include <OpenSim/Actuators/osimActuatorsDLL.h>
 
+#include <type_traits>
+
 #include <OpenSim/Common/DataTable.h>
 #include <OpenSim/Simulation/Model/Model.h>
+#include <OpenSim/Simulation/Model/FunctionBasedPath.h>
 #include <OpenSim/Simulation/Model/Muscle.h>
 
 namespace OpenSim {
@@ -402,6 +405,83 @@ public:
     }
     /// @}
 
+#ifndef SWIG
+    /// @name Other scalar types
+    /// For a SimTK::State_<T> (see ForceProducer): the forces along the
+    /// path, and the activation's derivative, computed as for a State. Only
+    /// a rigid tendon (ignore_tendon_compliance) and a FunctionBasedPath are
+    /// supported, and the actuation can't be overridden.
+    /// @{
+    using ForceProducer::produceForces;
+    template <class T>
+    void produceForces(const SimTK::State_<T>& s,
+            ForceConsumer& forceConsumer) const {
+        OPENSIM_THROW_IF_FRMOBJ(!get_ignore_tendon_compliance(), Exception,
+                "Only a rigid tendon (ignore_tendon_compliance) is supported "
+                "for scalar types other than double.");
+        OPENSIM_THROW_IF_FRMOBJ(isActuationOverridden(s.getRealState()),
+                Exception, "Overridden actuation isn't supported for scalar "
+                           "types other than double.");
+        const auto* path = dynamic_cast<const FunctionBasedPath*>(&getPath());
+        OPENSIM_THROW_IF_FRMOBJ(!path, Exception,
+                "Only a FunctionBasedPath is supported for scalar types other "
+                "than double, but the path is a {}.",
+                getPath().getConcreteClassName());
+        const T muscleTendonLength = path->getLength(s);
+        const T muscleTendonVelocity = path->getLengtheningSpeed(s);
+        const T activation = get_ignore_activation_dynamics()
+                ? getControl(s)
+                : getStateVariableValue(s, STATE_ACTIVATION_NAME);
+
+        // As in calcMuscleLengthInfoHelper(), with a rigid tendon.
+        using std::sqrt;
+        const double tendonLength = get_tendon_slack_length() * 1.0;
+        const T fiberLengthAlongTendon = muscleTendonLength - tendonLength;
+        const T fiberLength = sqrt(
+                fiberLengthAlongTendon * fiberLengthAlongTendon +
+                getSquareFiberWidth());
+        const T normFiberLength = fiberLength / get_optimal_fiber_length();
+        const T cosPennationAngle = fiberLengthAlongTendon / fiberLength;
+        const T passiveForceLengthMultiplier =
+                calcPassiveForceMultiplier(normFiberLength);
+        const T activeForceLengthMultiplier =
+                calcActiveForceLengthMultiplier(normFiberLength);
+
+        // As in calcFiberVelocityInfoHelper(), with a rigid tendon (whose
+        // velocity is zero).
+        const T fiberVelocity = muscleTendonVelocity * cosPennationAngle;
+        const T normFiberVelocity =
+                fiberVelocity / getMaxContractionVelocityInMetersPerSecond();
+        const T forceVelocityMultiplier =
+                calcForceVelocityMultiplier(normFiberVelocity);
+
+        // As in calcMuscleDynamicsInfoHelper(): the tendon force is the fiber
+        // force along the tendon.
+        T activeFiberForce, conPassiveFiberForce, nonConPassiveFiberForce,
+                totalFiberForce;
+        calcFiberForce(activation, activeForceLengthMultiplier,
+                forceVelocityMultiplier, passiveForceLengthMultiplier,
+                normFiberVelocity, activeFiberForce, conPassiveFiberForce,
+                nonConPassiveFiberForce, totalFiberForce);
+        const T tendonForce = totalFiberForce * cosPennationAngle;
+
+        // As in PathActuator::implProduceForces().
+        path->produceForces(s, tendonForce, forceConsumer);
+    }
+    template <class T>
+    void computeStateVariableDerivatives(
+            const SimTK::State_<T>& s) const {
+        if (get_ignore_activation_dynamics()) return;
+        setStateVariableDerivativeValue(s, STATE_ACTIVATION_NAME,
+                calcActivationDerivative(
+                        getStateVariableValue(s, STATE_ACTIVATION_NAME),
+                        getControl(s), get_activation_time_constant(),
+                        get_deactivation_time_constant(),
+                        get_activation_dynamics_smoothing()));
+    }
+    /// @}
+#endif
+
     /// @name Calculation methods.
     /// These functions compute the values of normalized/dimensionless curves,
     /// their derivatives and integrals, and other quantities of the muscle.
@@ -413,13 +493,7 @@ public:
     /// property.
     SimTK::Real calcActiveForceLengthMultiplier(
             const SimTK::Real& normFiberLength) const {
-        const double& scale = get_active_force_width_scale();
-        // Shift the curve so its peak is at the origin, scale it
-        // horizontally, then shift it back so its peak is still at x = 1.0.
-        const double x = (normFiberLength - 1.0) / scale + 1.0;
-        return calcGaussianLikeCurve(x, b11, b21, b31, b41) +
-               calcGaussianLikeCurve(x, b12, b22, b32, b42) +
-               calcGaussianLikeCurve(x, b13, b23, b33, b43);
+        return calcActiveForceLengthMultiplier<SimTK::Real>(normFiberLength);
     }
 
     /// The derivative of the active force-length curve with respect to
@@ -448,10 +522,7 @@ public:
     ///       may be incorrect.
     static SimTK::Real calcForceVelocityMultiplier(
             const SimTK::Real& normFiberVelocity) {
-        using SimTK::square;
-        const SimTK::Real tempV = d2 * normFiberVelocity + d3;
-        const SimTK::Real tempLogArg = tempV + sqrt(square(tempV) + 1.0);
-        return d1 * log(tempLogArg) + d4;
+        return calcForceVelocityMultiplier<SimTK::Real>(normFiberVelocity);
     }
 
     /// This is the inverse of the force-velocity multiplier function, and
@@ -478,15 +549,7 @@ public:
     /// smooth and returns 0 for lengths less than optimal fiber length.)
     SimTK::Real calcPassiveForceMultiplier(
             const SimTK::Real& normFiberLength) const {
-        if (get_ignore_passive_fiber_force()) return 0;
-
-        const double& e0 = get_passive_fiber_strain_at_one_norm_force();
-
-        const double offset =
-                exp(kPE * (m_minNormFiberLength - 1.0) / e0);
-        const double denom = exp(kPE) - offset;
-
-        return (exp(kPE * (normFiberLength - 1.0) / e0) - offset) / denom;
+        return calcPassiveForceMultiplier<SimTK::Real>(normFiberLength);
     }
 
     /// This is the derivative of the passive force-length curve with respect to
@@ -589,19 +652,10 @@ public:
             SimTK::Real& conPassiveFiberForce,
             SimTK::Real& nonConPassiveFiberForce,
             SimTK::Real& totalFiberForce) const {
-        const auto& maxIsometricForce = get_max_isometric_force();
-        // active force
-        activeFiberForce =
-                maxIsometricForce * (activation * activeForceLengthMultiplier *
-                                            forceVelocityMultiplier);
-        // conservative passive force
-        conPassiveFiberForce = maxIsometricForce * normPassiveFiberForce;
-        // non-conservative passive force
-        nonConPassiveFiberForce =
-                maxIsometricForce * get_fiber_damping() * normFiberVelocity;
-        // total force
-        totalFiberForce = activeFiberForce + conPassiveFiberForce +
-                          nonConPassiveFiberForce;
+        calcFiberForce<SimTK::Real>(activation, activeForceLengthMultiplier,
+                forceVelocityMultiplier, normPassiveFiberForce,
+                normFiberVelocity, activeFiberForce, conPassiveFiberForce,
+                nonConPassiveFiberForce, totalFiberForce);
     }
 
     /// The stiffness of the fiber in the direction of the fiber. This includes
@@ -901,9 +955,97 @@ private:
     static SimTK::Real calcGaussianLikeCurve(const SimTK::Real& x,
             const double& b1, const double& b2, const double& b3,
             const double& b4) {
-        using SimTK::square;
-        return b1 * exp(-0.5 * square(x - b2) / square(b3 + b4 * x));
+        return calcGaussianLikeCurve<SimTK::Real>(x, b1, b2, b3, b4);
     }
+
+#ifndef SWIG
+    /// @name Calculation methods for any scalar type
+    /// The equations of the calculation methods of the same names, shared by
+    /// the double methods and those for a SimTK::State_<T> (see
+    /// produceForces()). Other built-in arithmetic types (e.g., int) use the
+    /// double methods.
+    /// @{
+    template <class T>
+    requires(!std::is_arithmetic_v<T> || std::is_same_v<T, double>)
+    static T calcGaussianLikeCurve(const T& x, const double& b1,
+            const double& b2, const double& b3, const double& b4) {
+        using std::exp;
+        return b1 * exp(-0.5 * ((x - b2) * (x - b2)) /
+                        ((b3 + b4 * x) * (b3 + b4 * x)));
+    }
+    template <class T>
+    requires(!std::is_arithmetic_v<T> || std::is_same_v<T, double>)
+    T calcActiveForceLengthMultiplier(const T& normFiberLength) const {
+        const double& scale = get_active_force_width_scale();
+        // Shift the curve so its peak is at the origin, scale it
+        // horizontally, then shift it back so its peak is still at x = 1.0.
+        const T x = (normFiberLength - 1.0) / scale + 1.0;
+        return calcGaussianLikeCurve<T>(x, b11, b21, b31, b41) +
+               calcGaussianLikeCurve<T>(x, b12, b22, b32, b42) +
+               calcGaussianLikeCurve<T>(x, b13, b23, b33, b43);
+    }
+    template <class T>
+    requires(!std::is_arithmetic_v<T> || std::is_same_v<T, double>)
+    static T calcForceVelocityMultiplier(const T& normFiberVelocity) {
+        using std::log;
+        using std::sqrt;
+        const T tempV = d2 * normFiberVelocity + d3;
+        const T tempLogArg = tempV + sqrt(tempV * tempV + 1.0);
+        return d1 * log(tempLogArg) + d4;
+    }
+    template <class T>
+    requires(!std::is_arithmetic_v<T> || std::is_same_v<T, double>)
+    T calcPassiveForceMultiplier(const T& normFiberLength) const {
+        using std::exp;
+        if (get_ignore_passive_fiber_force()) return T(0);
+
+        const double& e0 = get_passive_fiber_strain_at_one_norm_force();
+
+        const double offset =
+                std::exp(kPE * (m_minNormFiberLength - 1.0) / e0);
+        const double denom = std::exp(kPE) - offset;
+
+        return (exp(kPE * (normFiberLength - 1.0) / e0) - offset) / denom;
+    }
+    template <class T>
+    requires(!std::is_arithmetic_v<T> || std::is_same_v<T, double>)
+    void calcFiberForce(const T& activation,
+            const T& activeForceLengthMultiplier,
+            const T& forceVelocityMultiplier, const T& normPassiveFiberForce,
+            const T& normFiberVelocity, T& activeFiberForce,
+            T& conPassiveFiberForce, T& nonConPassiveFiberForce,
+            T& totalFiberForce) const {
+        const auto& maxIsometricForce = get_max_isometric_force();
+        // active force
+        activeFiberForce =
+                maxIsometricForce * (activation * activeForceLengthMultiplier *
+                                            forceVelocityMultiplier);
+        // conservative passive force
+        conPassiveFiberForce = maxIsometricForce * normPassiveFiberForce;
+        // non-conservative passive force
+        nonConPassiveFiberForce =
+                maxIsometricForce * get_fiber_damping() * normFiberVelocity;
+        // total force
+        totalFiberForce = activeFiberForce + conPassiveFiberForce +
+                          nonConPassiveFiberForce;
+    }
+    //     f = 0.5 tanh(b(e - a))
+    //     z = 0.5 + 1.5a
+    // da/dt = [(f + 0.5)/(tau_a * z) + (-f + 0.5)*z/tau_d] * (e - a)
+    template <class T>
+    static T calcActivationDerivative(const T& activation,
+            const T& excitation, const double& actTimeConst,
+            const double& deactTimeConst, const double& tanhSteepness) {
+        using std::tanh;
+        const T timeConstFactor = 0.5 + 1.5 * activation;
+        const T tempAct = 1.0 / (actTimeConst * timeConstFactor);
+        const T tempDeact = timeConstFactor / deactTimeConst;
+        const T f = 0.5 * tanh(tanhSteepness * (excitation - activation));
+        const T timeConst = tempAct * (f + 0.5) + tempDeact * (-f + 0.5);
+        return timeConst * (excitation - activation);
+    }
+    /// @}
+#endif
 
     /// The derivative of the curve defined in calcGaussianLikeCurve() with
     /// respect to 'x' (usually normalized fiber length).

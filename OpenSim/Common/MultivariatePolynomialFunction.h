@@ -122,6 +122,26 @@ public:
      */
     SimTK::Vector getTermValues(const SimTK::Vector& x) const;
 
+#ifndef SWIG
+    using Function::calcValue;
+    using Function::calcDerivative;
+    /**
+     * The value of the polynomial, and a partial derivative (of any order),
+     * at \a x, for another scalar type T (e.g., casadi::SX; see
+     * OpenSim/CasADi/CasADiModel.h). The terms are summed one by one, rather
+     * than with the Horner scheme that createSimTKFunction() uses.
+     */
+    /// @{
+    template <class T>
+    T calcValue(const std::vector<T>& x) const {
+        return calcDerivative(std::vector<int>(), x);
+    }
+    template <class T>
+    T calcDerivative(const std::vector<int>& derivComponents,
+            const std::vector<T>& x) const;
+    /// @}
+#endif
+
     /**
      * Get a vector of the derivatives of the terms in the polynomial function.
      */
@@ -187,6 +207,62 @@ private:
         constructProperty_order(0);
     }
 };
+
+#ifndef SWIG
+namespace MultivariatePolynomialFunctionDetail {
+// The exponents of the terms, in the order of the coefficients (as
+// MultivariatePolynomial::generateCombinations() orders them).
+inline void addExponents(std::vector<int>& current, int dimension, int order,
+        int sum, std::vector<std::vector<int>>& exponents) {
+    if ((int)current.size() == dimension) {
+        if (sum <= order) exponents.push_back(current);
+        return;
+    }
+    for (int i = 0; i <= order - sum; ++i) {
+        current.push_back(i);
+        addExponents(current, dimension, order, sum + i, exponents);
+        current.pop_back();
+    }
+}
+} // namespace MultivariatePolynomialFunctionDetail
+
+template <class T>
+T MultivariatePolynomialFunction::calcDerivative(
+        const std::vector<int>& derivComponents,
+        const std::vector<T>& x) const {
+    const int n = getDimension();
+    OPENSIM_THROW_IF_FRMOBJ((int)x.size() != n, Exception,
+            "Expected {} arguments, but got {}.", n, x.size());
+    std::vector<std::vector<int>> exponents;
+    std::vector<int> current;
+    MultivariatePolynomialFunctionDetail::addExponents(
+            current, n, getOrder(), 0, exponents);
+    const SimTK::Vector& coefficients = getCoefficients();
+    OPENSIM_THROW_IF_FRMOBJ((int)exponents.size() != coefficients.size(),
+            Exception, "Expected {} coefficients, but got {}.",
+            exponents.size(), coefficients.size());
+    T value(0);
+    for (int i = 0; i < coefficients.size(); ++i) {
+        if (coefficients[i] == 0) continue;
+        // Differentiate the term c x^p: each derivative multiplies by the
+        // exponent and lowers it.
+        std::vector<int> p = exponents[i];
+        double c = coefficients[i];
+        for (int j : derivComponents) {
+            OPENSIM_THROW_IF_FRMOBJ(j < 0 || j >= n, Exception,
+                    "Invalid derivative component {}.", j);
+            c *= p[j];
+            if (p[j] > 0) --p[j];
+        }
+        if (c == 0) continue;
+        T term(c);
+        for (int j = 0; j < n; ++j)
+            for (int k = 0; k < p[j]; ++k) term *= x[j];
+        value += term;
+    }
+    return value;
+}
+#endif
 
 } // namespace OpenSim
 

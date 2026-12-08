@@ -192,8 +192,9 @@ AddDependency(NAME       ezc3d
 
 AddDependency(NAME       simbody
               DEFAULT    ON
-              GIT_URL    https://github.com/simbody/simbody.git
-              GIT_TAG    bc49cfde5f26a4f9a88bec83341d0db6ba769837
+              # The scalar_templates branch, for CasADiModel (casadi::SX).
+              GIT_URL    https://github.com/nickbianco/simbody.git
+              GIT_TAG    scalar_templates
               CMAKE_ARGS -DBUILD_EXAMPLES:BOOL=OFF
                          -DBUILD_TESTING:BOOL=OFF
                          ${SIMBODY_EXTRA_CMAKE_ARGS})
@@ -215,6 +216,30 @@ if(OPENSIM_WITH_CASADI)
     CMAKE_DEPENDENT_OPTION(SUPERBUILD_casadi "Automatically download, configure, build and install casadi" ON
                            "OPENSIM_WITH_CASADI" OFF)
     mark_as_advanced(SUPERBUILD_casadi)
+
+    option(BUILD_FATROP_WITH_CASADI
+        "Build the FATROP optimization library (and BLASFEO) along with CasADi" ON)
+    # TODO: FATROP doesn't build on Windows yet.
+    if(WIN32)
+        set(BUILD_FATROP_WITH_CASADI OFF)
+    endif()
+
+    # CasADi's Python package, built against this CasADi library, for
+    # OpenSim's Python bindings of CasADiModel: a process can load only one
+    # CasADi library, and the casadi package from pip has its own, built
+    # with a different C++ ABI.
+    option(BUILD_CASADI_PYTHON
+        "Build CasADi's Python package (for OpenSim's Python CasADiModel)" OFF)
+    set(CASADI_PYTHON_CMAKE_ARGS)
+    if(BUILD_CASADI_PYTHON)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter Development.Module)
+        find_package(SWIG 4.0 REQUIRED)
+        set(CASADI_PYTHON_CMAKE_ARGS
+            -DWITH_PYTHON:BOOL=ON
+            -DWITH_PYTHON3:BOOL=ON
+            -DPYTHON_INCLUDE_DIR:PATH=${Python3_INCLUDE_DIRS}
+            -DSWIG_EXECUTABLE:FILEPATH=${SWIG_EXECUTABLE})
+    endif()
 endif()
 
 if (WIN32)
@@ -288,30 +313,38 @@ if(SUPERBUILD_casadi)
                     DEFAULT    ON
                     DEPENDS    ipopt
                     GIT_URL    https://github.com/casadi/casadi.git
-                    GIT_TAG    3.6.5
+                    GIT_TAG    3.7.2
                     CMAKE_ARGS -DWITH_IPOPT:BOOL=ON
                                -DIPOPT_LIBRARIES:FILEPATH=ipopt.dll.lib
                                -DIPOPT_INCLUDE_DIRS:PATH=${CMAKE_INSTALL_PREFIX}/ipopt/include/coin-or
                                -DLIB_FULL_ipopt.dll.lib:FILEPATH=${CMAKE_INSTALL_PREFIX}/ipopt/lib/ipopt.dll.lib
                                -DWITH_MUMPS:BOOL=OFF
+                               -DWITH_FATROP:BOOL=${BUILD_FATROP_WITH_CASADI}
+                               -DWITH_BUILD_FATROP:BOOL=${BUILD_FATROP_WITH_CASADI}
+                               -DWITH_BUILD_BLASFEO:BOOL=${BUILD_FATROP_WITH_CASADI}
                                -DWITH_THREAD:BOOL=ON
                                -DWITH_BUILD_MUMPS:BOOL=OFF
                                -DWITH_EXAMPLES:BOOL=OFF
                                -DPKG_CONFIG_USE_CMAKE_PREFIX_PATH:BOOL=ON
                                -DCMAKE_PREFIX_PATH:PATH=${CMAKE_INSTALL_PREFIX}/ipopt
+                             ${CASADI_PYTHON_CMAKE_ARGS}
                   )
   else()
     AddDependency(NAME       casadi
                   DEFAULT    ON
                   DEPENDS    ipopt
                   GIT_URL    https://github.com/casadi/casadi.git
-                  GIT_TAG    3.6.5
+                  GIT_TAG    3.7.2
                   CMAKE_ARGS -DWITH_IPOPT:BOOL=ON
+                             -DWITH_FATROP:BOOL=${BUILD_FATROP_WITH_CASADI}
+                             -DWITH_BUILD_FATROP:BOOL=${BUILD_FATROP_WITH_CASADI}
+                             -DWITH_BUILD_BLASFEO:BOOL=${BUILD_FATROP_WITH_CASADI}
                              -DWITH_THREAD:BOOL=ON
                              -DWITH_BUILD_MUMPS:BOOL=OFF
                              -DWITH_EXAMPLES:BOOL=OFF
                              -DPKG_CONFIG_USE_CMAKE_PREFIX_PATH:BOOL=ON
                              -DCMAKE_PREFIX_PATH:PATH=${CMAKE_INSTALL_PREFIX}/ipopt
+                             ${CASADI_PYTHON_CMAKE_ARGS}
                   )
   endif()
 endif()

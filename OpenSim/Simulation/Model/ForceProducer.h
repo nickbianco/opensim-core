@@ -45,6 +45,43 @@ namespace OpenSim {
  * come one-at-a-time rather than trying to figure out which parts of downstream code
  * touched which parts of a `SimTK::Vector_<SimTK::SpatialVec>` during
  * `OpenSim::Force::computeForce`).
+ *
+ * <b>Other scalar types.</b> A `ForceProducer` can also produce its forces for
+ * a `SimTK::State_<T>` (the State's time and continuous variables with
+ * another scalar type, e.g., `casadi::SX`; see OpenSim/CasADi/CasADiModel.h)
+ * with a public member template that mirrors `produceForces()`:
+ *
+ * @code
+ * using ForceProducer::produceForces;
+ * template <class T>
+ * void produceForces(const SimTK::State_<T>& state,
+ *         ForceConsumer& forceConsumer) const;
+ * @endcode
+ *
+ * If it has state variables, it also mirrors
+ * `computeStateVariableDerivatives()` with a public
+ * `computeStateVariableDerivatives(const SimTK::State_<T>&)`. Both use these
+ * `SimTK::State_<T>` overloads of methods for a `SimTK::State`, which are
+ * the complete set:
+ *
+ * - `Component::getStateVariableValue()`, `getStateVariableDerivativeValue()`,
+ *   and (protected) `setStateVariableDerivativeValue()`
+ * - `Coordinate::getValue()`, `getSpeedValue()`, and `getQDotValue()`
+ * - `ScalarActuator::getControl()`, and `Model::setControls()` and
+ *   `getControls()`
+ * - `FunctionBasedPath::getLength()`, `getLengtheningSpeed()`,
+ *   `getMomentArms()`, and `produceForces()` (for polynomial functions,
+ *   with `MultivariatePolynomialFunction::calcValue()` and
+ *   `calcDerivative()`)
+ * - `ForceConsumer::consumeGeneralizedForce()`, `consumeBodySpatialVec()`,
+ *   `consumeTorque()`, and `consumePointForce()`, which add to the arrays of
+ *   a `ForceApplier` constructed for `T`
+ *
+ * Everything else (properties, parameters, and discrete variables) comes from
+ * the `SimTK::State` that the `SimTK::State_<T>` was created from
+ * (`getRealState()`). Add an overload to this set only when a supported
+ * component needs it; it mirrors the double method of the same name, and
+ * shares its equations where practical.
  */
 class OSIMSIMULATION_API ForceProducer : public Force {
     OpenSim_DECLARE_ABSTRACT_OBJECT(ForceProducer, Force);

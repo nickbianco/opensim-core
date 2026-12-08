@@ -71,6 +71,24 @@ public:
         OPENSIM_ASSERT_ALWAYS(generalizedForces != nullptr && "the generalized forces vector cannot be null");
     }
 
+#ifndef SWIG
+    /**
+     * Constructs a `ForceApplier` that applies forces for a
+     * `SimTK::State_<T>` (see `ForceConsumer`'s templates) to the
+     * `bodyForces` (one per mobilized body, in Ground) and
+     * `generalizedForces` (one per mobility) of `matter`. It doesn't accept
+     * forces for a `SimTK::State`.
+     */
+    template <class T>
+    ForceApplier(const SimTK::SimbodyMatterSubsystem& matter,
+            std::vector<SimTK::SpatialVec_<T>>& bodyForces,
+            std::vector<T>& generalizedForces) :
+        _matter{&matter}, _bodyForces{nullptr}, _generalizedForces{nullptr}
+    {
+        setScalarForces(matter, bodyForces, generalizedForces);
+    }
+#endif
+
 private:
 
     void implConsumeGeneralizedForce(const SimTK::State&, const Coordinate&, double) final;
