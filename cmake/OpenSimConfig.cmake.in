@@ -85,6 +85,8 @@ set(@CMAKE_PROJECT_NAME@_JAR_FILE
 
 # Dependencies
 # ------------
+# Defined before find_package(Simbody), which redefines PACKAGE_PREFIX_DIR.
+set(_CASADI_PATH "@PACKAGE_CMAKE_INSTALL_PREFIX@/@OPENSIM_INSTALL_CASADIDIR@")
 if (@OPENSIM_COPY_DEPENDENCIES@) # OPENSIM_COPY_DEPENDENCIES
     # Find the copies of Simbody within the OpenSim installation.
     # We define _SIMBODY_PATH before find_package(Simbody)
@@ -97,6 +99,12 @@ else()
     # Find the correct version anywhere on the machine.
     include(CMakeFindDependencyMacro)
     find_dependency(Simbody @SIMBODY_VERSION_TO_USE@)
+endif()
+
+# The osimCasADi library's interface uses CasADi (casadi::SX).
+if (@OPENSIM_WITH_CASADI@) # OPENSIM_WITH_CASADI
+    include(CMakeFindDependencyMacro)
+    find_dependency(casadi HINTS "${_CASADI_PATH}")
 endif()
 
 

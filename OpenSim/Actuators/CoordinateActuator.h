@@ -85,6 +85,25 @@ public:
     /** Get a pointer to the Coordinate to which this actuator refers. **/
     Coordinate* getCoordinate() const;
 
+#ifndef SWIG
+    using ForceProducer::produceForces;
+    /** The generalized force for a SimTK::State_<T> (see
+    ForceProducer): the control times the optimal force, as
+    computeActuation() computes it. Overridden actuation isn't supported. **/
+    template <class T>
+    void produceForces(const SimTK::State_<T>& s,
+            ForceConsumer& forceConsumer) const {
+        if (!_model) return;
+        OPENSIM_THROW_IF_FRMOBJ(isActuationOverridden(s.getRealState()),
+                Exception, "Overridden actuation isn't supported for scalar "
+                           "types other than double.");
+        OPENSIM_THROW_IF_FRMOBJ(!isCoordinateValid(), Exception,
+                "Invalid coordinate.");
+        forceConsumer.consumeGeneralizedForce(
+                s, *_coord, getControl(s) * getOptimalForce());
+    }
+#endif
+
 //==============================================================================
 // PRIVATE
 //==============================================================================

@@ -250,6 +250,10 @@ OpenSimAddPythonModule(MODULE analyses)
 OpenSimAddPythonModule(MODULE tools)
 OpenSimAddPythonModule(MODULE examplecomponents)
 OpenSimAddPythonModule(MODULE moco)
+if(OPENSIM_WITH_CASADI)
+    OpenSimAddPythonModule(MODULE casadimodel)
+    target_link_libraries(_casadimodel PUBLIC osimCasADi)
+endif()
 
 
 # Copy files to create complete package in the build tree.

@@ -229,9 +229,6 @@ OpenSim::Array<double> SpringGeneralizedForce::getRecordValues(const SimTK::Stat
 double SpringGeneralizedForce::
 computeForceMagnitude(const SimTK::State& s) const
 {
-    double q = _coord->getValue(s);
-    double speed =  _coord->getSpeedValue(s);
-    double force = -getStiffness()*(q - get_rest_length()) 
-                        - get_viscosity()*speed;
-    return force;
+    return calcForceMagnitude(_coord->getValue(s), _coord->getSpeedValue(s),
+            getStiffness(), get_rest_length(), get_viscosity());
 }

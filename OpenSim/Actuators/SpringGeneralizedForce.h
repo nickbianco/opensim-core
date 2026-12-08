@@ -94,6 +94,22 @@ public:
      */
     OpenSim::Array<double> getRecordValues(const SimTK::State& state) const override ;
 
+#ifndef SWIG
+    using ForceProducer::produceForces;
+    /**
+     * The generalized force for a SimTK::State_<T> (see
+     * ForceProducer), as implProduceForces() computes it.
+     */
+    template <class T>
+    void produceForces(const SimTK::State_<T>& s,
+            ForceConsumer& forceConsumer) const {
+        if (!_model || !_coord) return;
+        forceConsumer.consumeGeneralizedForce(s, *_coord,
+                calcForceMagnitude(_coord->getValue(s), _coord->getSpeedValue(s),
+                        getStiffness(), get_rest_length(), get_viscosity()));
+    }
+#endif
+
     //--------------------------------------------------------------------------
     // COMPUTATIONS
 protected:
@@ -116,6 +132,12 @@ private:
     void setNull();
     void constructProperties();
     double computeForceMagnitude(const SimTK::State& s) const;
+    // The (signed) magnitude of the generalized force, for any scalar type.
+    template <class T>
+    static T calcForceMagnitude(const T& q, const T& speed, double stiffness,
+            double restLength, double viscosity) {
+        return -stiffness * (q - restLength) - viscosity * speed;
+    }
 
     // Set the Coordinate pointer, and set the corresponding name property
     // to match.
